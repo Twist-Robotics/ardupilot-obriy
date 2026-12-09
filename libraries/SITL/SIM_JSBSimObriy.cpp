@@ -111,22 +111,12 @@ void JSBSimObriy::send_servos(const struct sitl_input &input)
     float throttle = filtered_servo_range(input, 2);
     float rudder   = filtered_servo_angle(input, 3);
     
-    float wind_speed_fps = input.wind.speed / FEET_TO_METERS;
     asprintf(&buf,
              "set fcs/aileron-cmd-norm %f\n"
              "set fcs/elevator-cmd-norm %f\n"
              "set fcs/rudder-cmd-norm %f\n"
-             "set fcs/throttle-cmd-norm %f\n"
-             "set atmosphere/psiw-rad %f\n"
-             "set atmosphere/wind-mag-fps %f\n"
-             "set atmosphere/turbulence/milspec/windspeed_at_20ft_AGL-fps %f\n"
-             "set atmosphere/turbulence/milspec/severity %f\n"
-             ,
-             aileron, elevator, rudder, throttle,
-             radians(input.wind.direction),
-             wind_speed_fps,
-             wind_speed_fps/3,
-             input.wind.turbulence);
+             "set fcs/throttle-cmd-norm %f\n",
+             aileron, elevator, rudder, throttle);
     ssize_t buflen = strlen(buf);
     ssize_t sent = sock_control.send(buf, buflen);
     free(buf);
