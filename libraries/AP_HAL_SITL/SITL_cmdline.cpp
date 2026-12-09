@@ -24,6 +24,7 @@
 #include <SITL/SIM_Gazebo.h>
 #include <SITL/SIM_last_letter.h>
 #include <SITL/SIM_JSBSim.h>
+#include <SITL/SIM_JSBSimObriy.h>
 #include <SITL/SIM_Tracker.h>
 #include <SITL/SIM_Balloon.h>
 #include <SITL/SIM_FlightAxis.h>
@@ -168,6 +169,7 @@ static const struct {
 #endif  // AP_SIM_CRRCSIM_ENABLED
 #if AP_SIM_JSBSIM_ENABLED
     { "jsbsim",             JSBSim::create },
+    { "obriy-jsbsim",       JSBSimObriy::create },
 #endif  // AP_SIM_JSBSIM_ENABLED
 #if AP_SIM_FLIGHTAXIS_ENABLED
     { "flightaxis",         FlightAxis::create },
