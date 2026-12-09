@@ -71,6 +71,8 @@ private:
     void recv_fdm(const struct sitl_input &input);
 
     void drain_control_socket();
+    void drain_fdm_socket();
+    void drain_socket(SocketAPM_native& sock);
 };
 
 

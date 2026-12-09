@@ -164,6 +164,8 @@ void JSBSimObriy::recv_fdm(const struct sitl_input &input)
         fdm.ByteSwap();
     } while (fdm.cur_time == time_now_us);
 
+    drain_fdm_socket();
+
     accel_body = Vector3f(fdm.A_X_pilot, fdm.A_Y_pilot, fdm.A_Z_pilot) * FEET_TO_METERS;
 
     double p, q, r;
@@ -191,14 +193,24 @@ void JSBSimObriy::recv_fdm(const struct sitl_input &input)
 
 void JSBSimObriy::drain_control_socket()
 {
+    drain_socket(sock_control);
+}
+
+void JSBSimObriy::drain_fdm_socket()
+{
+    drain_socket(sock_fgfdm);
+}
+
+void JSBSimObriy::drain_socket(SocketAPM_native& sock)
+{
     const uint16_t buflen = 1024;
     char buf[buflen];
     ssize_t received;
     do {
-        sock_rc_in.recv(buf, buflen, 0 );
-        received = sock_control.recv(buf, buflen, 0);
+        received = sock.recv(buf, buflen, 0);
     } while (received > 0);
 }
+
 /*
   update the JSBSim simulation by one time step
  */
