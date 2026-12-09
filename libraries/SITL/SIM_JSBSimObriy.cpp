@@ -105,18 +105,46 @@ bool JSBSimObriy::open_fdm_socket(void)
 */
 void JSBSimObriy::send_servos(const struct sitl_input &input)
 {
-    char *buf = nullptr;
     float aileron  = filtered_servo_angle(input, 0);
     float elevator = filtered_servo_angle(input, 1);
     float throttle = filtered_servo_range(input, 2);
     float rudder   = filtered_servo_angle(input, 3);
     
+    static constexpr int kObriyJSBSimServoCount = 16;
+    float servos [kObriyJSBSimServoCount];
+    for (int i = 0; i < kObriyJSBSimServoCount; ++i)
+    {
+        servos[i] = input.servos[i];
+    }
+    
+    char *buf = nullptr;
     asprintf(&buf,
              "set fcs/aileron-cmd-norm %f\n"
              "set fcs/elevator-cmd-norm %f\n"
              "set fcs/rudder-cmd-norm %f\n"
-             "set fcs/throttle-cmd-norm %f\n",
-             aileron, elevator, rudder, throttle);
+             "set fcs/throttle-cmd-norm %f\n"
+             "set obriy/sitl/input/servo[0] %f\n"
+             "set obriy/sitl/input/servo[1] %f\n"
+             "set obriy/sitl/input/servo[2] %f\n"
+             "set obriy/sitl/input/servo[3] %f\n"
+             "set obriy/sitl/input/servo[4] %f\n"
+             "set obriy/sitl/input/servo[5] %f\n"
+             "set obriy/sitl/input/servo[6] %f\n"
+             "set obriy/sitl/input/servo[7] %f\n"
+             "set obriy/sitl/input/servo[8] %f\n"
+             "set obriy/sitl/input/servo[9] %f\n"
+             "set obriy/sitl/input/servo[10] %f\n"
+             "set obriy/sitl/input/servo[11] %f\n"
+             "set obriy/sitl/input/servo[12] %f\n"
+             "set obriy/sitl/input/servo[13] %f\n"
+             "set obriy/sitl/input/servo[14] %f\n"
+             "set obriy/sitl/input/servo[15] %f\n",
+             aileron, elevator, rudder, throttle,
+             servos[0], servos[1], servos[2], servos[3],
+             servos[4], servos[5], servos[6], servos[7],
+             servos[8], servos[9], servos[10], servos[11],
+             servos[12], servos[13], servos[14], servos[15]);
+
     ssize_t buflen = strlen(buf);
     ssize_t sent = sock_control.send(buf, buflen);
     free(buf);
