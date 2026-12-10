@@ -161,6 +161,10 @@ bool AirSim::parse_sensors(const char *json)
 
         p += strlen(key.key)+3;
         switch (key.type) {
+            case DATA_UINT8:
+                *((uint8_t *)key.ptr) = strtoul(p, nullptr, 10);
+                break;
+
             case DATA_UINT64:
                 *((uint64_t *)key.ptr) = strtoul(p, nullptr, 10);
                 break;
@@ -334,11 +338,12 @@ void AirSim::recv_fdm(const sitl_input& input)
 
     scanner.points = state.lidar.points;
 
-    // Update RC input, max 12 channels
-    rcin_chan_count = MIN(state.rc.rc_channels.length, 12);
+    // Update RC input, max 16 channels
+    rcin_chan_count = MIN(state.rc.rc_channels.length, 16);
     for (uint8_t i=0; i < rcin_chan_count; i++) {
         rcin[i] = state.rc.rc_channels.data[i];
     }
+    rcin_valid = state.rc.rc_valid;
 
     // Update Rangefinder data, max sensors limit as defined
     uint8_t rng_sensor_count = MIN(state.rng.rng_distances.length, ARRAY_SIZE(rangefinder_m));

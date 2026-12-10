@@ -76,8 +76,9 @@ struct sitl_fdm {
     uint8_t num_motors;
     uint32_t motor_mask;
     float rpm[32];         // RPM of all motors
+    bool rcin_valid;
     uint8_t rcin_chan_count;
-    float  rcin[12];         // RC input 0..1
+    float  rcin[16];         // RC input 0..1
     double range;           // rangefinder value
     Vector3f bodyMagField;  // Truth XYZ magnetic field vector in body-frame. Includes motor interference. Units are milli-Gauss.
     Vector3f angAccel; // Angular acceleration in degrees/s/s about the XYZ body axes

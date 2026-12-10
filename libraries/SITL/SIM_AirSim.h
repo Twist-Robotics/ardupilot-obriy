@@ -96,6 +96,7 @@ private:
     uint32_t sensor_buffer_len;
 
 	enum data_type {
+		DATA_UINT8,
 		DATA_UINT64,
         DATA_FLOAT,
         DATA_DOUBLE,
@@ -124,6 +125,7 @@ private:
         } lidar;
         struct {
             struct float_array rc_channels;
+            bool rc_valid;
         } rc;
         struct {
             struct float_array rng_distances;
@@ -148,6 +150,7 @@ private:
         { "pose", "yaw",   &state.pose.yaw, DATA_FLOAT },
         { "velocity", "world_linear_velocity", &state.velocity.world_linear_velocity, DATA_VECTOR3F },
         { "lidar", "point_cloud", &state.lidar.points, DATA_VECTOR3F_ARRAY },
+        { "rc", "valid", &state.rc.rc_valid, DATA_UINT8 },
         { "rc", "channels", &state.rc.rc_channels, DATA_FLOAT_ARRAY },
         { "rng", "distances", &state.rng.rng_distances, DATA_FLOAT_ARRAY },
     };
