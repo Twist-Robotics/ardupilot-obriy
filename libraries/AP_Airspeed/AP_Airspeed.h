@@ -232,6 +232,7 @@ public:
 #endif  // AP_AIRSPEED_AUAV_ENABLED
 #if AP_AIRSPEED_SITL_ENABLED
         TYPE_SITL=100,
+        TYPE_SITL_OBRIY=101,
 #endif  // AP_AIRSPEED_SITL_ENABLED
     };
 

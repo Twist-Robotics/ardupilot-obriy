@@ -55,6 +55,7 @@
 #include "AP_Airspeed_AUAV.h"
 #include "AP_Airspeed_External.h"
 #include "AP_Airspeed_SITL.h"
+#include "AP_Airspeed_SITL_Obriy.h"
 extern const AP_HAL::HAL &hal;
 
 #include <AP_Vehicle/AP_FixedWing.h>
@@ -393,6 +394,9 @@ void AP_Airspeed::allocate()
 #if AP_AIRSPEED_SITL_ENABLED
         case TYPE_SITL:
             sensor[i] = NEW_NOTHROW AP_Airspeed_SITL(*this, i);
+            break;
+        case TYPE_SITL_OBRIY:
+            sensor[i] = new AP_Airspeed_SITL_Obriy(*this, i);
             break;
 #endif  // AP_AIRSPEED_SITL_ENABLED
 #if AP_AIRSPEED_ANALOG_ENABLED
