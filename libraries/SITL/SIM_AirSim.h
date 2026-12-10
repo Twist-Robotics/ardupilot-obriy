@@ -59,7 +59,7 @@ private:
     };
 
     // rotor control packet sent by Ardupilot
-    static const int kArduCopterRotorControlCount = 11;
+    static const int kArduCopterRotorControlCount = 16;
 
     struct servo_packet {
 		uint16_t pwm[kArduCopterRotorControlCount];
