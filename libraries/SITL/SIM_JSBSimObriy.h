@@ -50,12 +50,14 @@ public:
     void set_interface_ports(const char* address, const int port_in, const int port_out) override;
 
 private:
+    ssize_t recv_sensors(uint32_t timeout_ms);
     void recv_fdm(const sitl_input& input);
     bool parse_sensors(const char *json);
     void send_servos(const  sitl_input &input);
 
 private:
-    static constexpr size_t MaxRc = 16;
+    static constexpr size_t MaxRcChannels = 16;
+    static constexpr size_t MaxRpmChannels = 32;
     struct {
         uint64_t timestamp;
         struct {
@@ -77,7 +79,7 @@ private:
             struct vector3f_array points;
         } lidar;
         struct {
-            float rc_channels[MaxRc];
+            float rc_channels[MaxRcChannels];
             bool rc_valid;
         } rc;
         struct {
@@ -90,7 +92,7 @@ private:
             uint64_t gps1, gps2;
         } gps_numsats;
         struct {
-            float rpm[32];
+            float rpm[MaxRpmChannels];
         } engine;
     } state;
 
@@ -100,6 +102,10 @@ private:
     };
 
     const char *sim_ip = "127.0.0.1";
+    // the simulator address as a number, to tell its packets from any other sender's. An address
+    // that is not a numeric IPv4 one leaves it unknown, and then every sender is accepted
+    static constexpr uint32_t UnknownAddress = 0;
+    uint32_t sim_addr = UnknownAddress;
     uint16_t sim_sensor_port = 9003;
     uint16_t sim_control_port = 9002;
 

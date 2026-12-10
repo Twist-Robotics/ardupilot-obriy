@@ -61,19 +61,40 @@ JSBSimObriy::JSBSimObriy(const char *frame_str) :
 }
 
 /*
+  receive one sensor packet, discarding datagrams sent by anything but the simulator
+ */
+ssize_t JSBSimObriy::recv_sensors(uint32_t timeout_ms)
+{
+    while (true) {
+        const ssize_t ret = sock.recv(sensor_buffer, sizeof(sensor_buffer) - 1, timeout_ms);
+        if (ret <= 0) {
+            return ret;
+        }
+        uint32_t src_addr = 0;
+        uint16_t src_port = 0;
+        // the source port is not checked, it is not the control port the servos are sent to
+        if (sim_addr == UnknownAddress ||
+            (sock.last_recv_address(src_addr, src_port) && src_addr == sim_addr)) {
+            return ret;
+        }
+    }
+}
+
+/*
   receive an update from the FDM
   This is a blocking function
  */
 void JSBSimObriy::recv_fdm(const sitl_input &input)
 {
       // Receive sensor packet
-    auto ret = sock.recv(&sensor_buffer[0], sizeof(sensor_buffer) - 1, 100);
+    constexpr uint32_t sensor_timeout_ms = 100;
+    constexpr uint32_t no_timeout = 0;
+    auto ret = recv_sensors(sensor_timeout_ms);
     
     uint32_t wait_ms = 0;
     while (ret <= 0) {
-        // printf("No sensor message received - %s\n", strerror(errno));
-        ret = sock.recv(&sensor_buffer[0], sizeof(sensor_buffer) - 1, 100);
-        wait_ms += 100;
+        ret = recv_sensors(sensor_timeout_ms);
+        wait_ms += sensor_timeout_ms;
 
         // if no sensor message is received after 1 second, resend servos
         // this helps if messages are lost on the way, and both ap & airsim are waiting for each ther
@@ -85,7 +106,7 @@ void JSBSimObriy::recv_fdm(const sitl_input &input)
     }
     //drain socket
     while (true) {
-        auto next_ret = sock.recv(sensor_buffer, sizeof(sensor_buffer) - 1, 0);
+        auto next_ret = recv_sensors(no_timeout);
         if (next_ret > 0) {
             ret = next_ret;
         } else {
@@ -112,11 +133,11 @@ void JSBSimObriy::recv_fdm(const sitl_input &input)
 
     airspeed = state.velocity.calibrated_airspeed;
     airspeed_pitot = airspeed;
-    std::copy_n(state.engine.rpm, 32, rpm);
+    std::copy_n(state.engine.rpm, MaxRpmChannels, rpm);
     
     // Update RC input, max 16 channels
-    rcin_chan_count = MaxRc;
-    std::copy_n(state.rc.rc_channels, MaxRc, rcin);
+    rcin_chan_count = MaxRcChannels;
+    std::copy_n(state.rc.rc_channels, MaxRcChannels, rcin);
     rcin_valid = state.rc.rc_valid;
     // update magnetic field
     update_mag_field_bf();
@@ -141,7 +162,8 @@ void JSBSimObriy::update(const struct sitl_input &input)
 
 void JSBSimObriy::set_interface_ports(const char* address, const int port_in, const int port_out)
 {
-    //TODO why 0.0.0.0
+    // listen on every interface: when the simulator runs on another host, the local address to
+    // listen on is not known here. recv_sensors() drops datagrams from any other sender.
 	if (!sock.bind("0.0.0.0", port_in)) {
 		printf("Unable to bind JSBSimObriy sensor_in socket at port %u - Error: %s\n",
 				 port_in, strerror(errno));
@@ -152,6 +174,7 @@ void JSBSimObriy::set_interface_ports(const char* address, const int port_in, co
 	sock.reuseaddress();
 
 	sim_ip = address;
+	sim_addr = SocketAPM_native::inet_str_to_addr(address);
 	sim_control_port = port_out;
 	sim_sensor_port = port_in;
 
