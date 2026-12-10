@@ -267,6 +267,50 @@ bool AirSim::parse_sensors(const char *json)
 }
 
 /*
+    Reset optional sensors in state field
+*/
+void AirSim::reset_optional_sensors()
+{
+    // Battery
+    state.battery.voltage = -1.f;
+    state.battery.current = -1.f;
+    // GPS num sats
+    state.gps_numsats.gps1 = std::numeric_limits<uint64_t>::max();
+    state.gps_numsats.gps2 = std::numeric_limits<uint64_t>::max();
+}
+
+/*
+    Update optional sensors if were received
+*/
+void AirSim::update_optional_sensors()
+{
+    // Battery
+    if (state.battery.voltage > 0.f) {
+        battery_voltage = state.battery.voltage;
+    }
+    if (state.battery.current > 0.f) {
+        battery_current = state.battery.current;
+    }
+    // GPS num sats
+    if (this->sitl != nullptr) {
+        if (state.gps_numsats.gps1 != std::numeric_limits<uint64_t>::max()) {
+            this->sitl->gps_numsats[0].set(static_cast<int8_t>(state.gps_numsats.gps1));
+			if (state.gps_numsats.gps1 <= 7)
+				this->sitl->gps_jam[0].set(1);
+			else
+				this->sitl->gps_jam[0].set(0);
+        }
+        if (state.gps_numsats.gps2 != std::numeric_limits<uint64_t>::max()) {
+            this->sitl->gps_numsats[1].set(static_cast<int8_t>(state.gps_numsats.gps2));
+			if (state.gps_numsats.gps2 <= 7)
+				this->sitl->gps_jam[1].set(1);
+			else
+				this->sitl->gps_jam[1].set(0);
+        }
+    }
+}
+
+/*
 	Receive new sensor data from simulator
 	This is a blocking function
 */
