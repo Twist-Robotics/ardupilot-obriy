@@ -23,9 +23,28 @@
 
 #include <AP_HAL/AP_HAL.h>
 
+#include "picojson.h"
+
 #include <stddef.h>
 #include <errno.h>
 #include <cstring>
+
+namespace{
+// --- Helper function to parse 3D arrays ---
+Vector3f parse_vector3(const picojson::value& v) {
+    Vector3f vec = {0, 0, 0};
+    if (v.is<picojson::array>()) {
+        const auto& arr = v.get<picojson::array>();
+        if (arr.size() >= 3) {
+            vec.x = static_cast<float>(arr[0].get<double>());
+            vec.y = static_cast<float>(arr[1].get<double>());
+            vec.z = static_cast<float>(arr[2].get<double>());
+        }
+    }
+    return vec;
+}
+}
+
 
 extern const AP_HAL::HAL& hal;
 
@@ -34,202 +53,79 @@ namespace SITL {
 // the asprintf() calls are not worth checking for SITL
 #pragma GCC diagnostic ignored "-Wunused-result"
 
-static constexpr auto rc_port = 5500;
-static constexpr auto fdm_ip = "127.0.0.1";
-
 JSBSimObriy::JSBSimObriy(const char *frame_str) :
     Aircraft(frame_str),
-    sock_control(false),
-    sock_fgfdm(true),
-    sock_rc_in(true),
-    rc_in_started(false),
-    rc_in_port(rc_port),
-    initialised(false),
-    opened_control_socket(false),
-    opened_fdm_socket(false)
+    sock(true)
 {
-    control_port = 5505 + instance*10;
-    fdm_port = 5504 + instance*10;
 
-    printf("JSBSim backend started: control_port=%u fdm_port=%u\n",
-           control_port, fdm_port);
-}
-
-/*
-  open control socket to JSBSim
- */
-bool JSBSimObriy::open_control_socket(void)
-{
-    if (opened_control_socket) {
-        return true;
-    }
-    if (!sock_control.connect(fdm_ip, control_port)) {
-        return false;
-    }
-    fprintf(stdout, "Opened JSBSim control socket\n");
-    fflush(stdout);
-    sock_control.set_blocking(false);
-    opened_control_socket = true;
-
-    return true;
-}
-
-/*
-  open fdm socket from JSBSim
- */
-bool JSBSimObriy::open_fdm_socket(void)
-{
-    if (opened_fdm_socket) {
-        return true;
-    }
-    const auto open_action = [&](SocketAPM_native& socket, int port)
-    {
-        if (!socket.bind(fdm_ip, port)) {
-            return false;
-        }
-
-        socket.set_blocking(false);
-        socket.reuseaddress();
-        return true;
-    };
-
-    opened_fdm_socket = open_action(sock_fgfdm, fdm_port);
-    const auto opened_rc = open_action(sock_rc_in, rc_in_port);
-
-    return opened_fdm_socket && opened_rc;
-}
-
-
-/*
-  decode and send servos
-*/
-void JSBSimObriy::send_servos(const struct sitl_input &input)
-{
-    float aileron  = filtered_servo_angle(input, 0);
-    float elevator = filtered_servo_angle(input, 1);
-    float throttle = filtered_servo_range(input, 2);
-    float rudder   = filtered_servo_angle(input, 3);
-    
-    static constexpr int kObriyJSBSimServoCount = 16;
-    float servos [kObriyJSBSimServoCount];
-    for (int i = 0; i < kObriyJSBSimServoCount; ++i)
-    {
-        servos[i] = input.servos[i];
-    }
-    
-    char *buf = nullptr;
-    asprintf(&buf,
-             "set fcs/aileron-cmd-norm %f\n"
-             "set fcs/elevator-cmd-norm %f\n"
-             "set fcs/rudder-cmd-norm %f\n"
-             "set fcs/throttle-cmd-norm %f\n"
-             "set obriy/sitl/input/servo[0] %f\n"
-             "set obriy/sitl/input/servo[1] %f\n"
-             "set obriy/sitl/input/servo[2] %f\n"
-             "set obriy/sitl/input/servo[3] %f\n"
-             "set obriy/sitl/input/servo[4] %f\n"
-             "set obriy/sitl/input/servo[5] %f\n"
-             "set obriy/sitl/input/servo[6] %f\n"
-             "set obriy/sitl/input/servo[7] %f\n"
-             "set obriy/sitl/input/servo[8] %f\n"
-             "set obriy/sitl/input/servo[9] %f\n"
-             "set obriy/sitl/input/servo[10] %f\n"
-             "set obriy/sitl/input/servo[11] %f\n"
-             "set obriy/sitl/input/servo[12] %f\n"
-             "set obriy/sitl/input/servo[13] %f\n"
-             "set obriy/sitl/input/servo[14] %f\n"
-             "set obriy/sitl/input/servo[15] %f\n",
-             aileron, elevator, rudder, throttle,
-             servos[0], servos[1], servos[2], servos[3],
-             servos[4], servos[5], servos[6], servos[7],
-             servos[8], servos[9], servos[10], servos[11],
-             servos[12], servos[13], servos[14], servos[15]);
-
-    ssize_t buflen = strlen(buf);
-    ssize_t sent = sock_control.send(buf, buflen);
-    free(buf);
-    if (sent < 0) {
-        if (errno != EAGAIN) {
-            fprintf(stderr, "Fatal: Failed to send on control socket: %s\n",
-                    strerror(errno));
-            exit(1);
-        }
-        return;
-    }
-    if (sent < buflen) {
-        fprintf(stderr, "Failed to send all bytes on control socket\n");
-    }
 }
 
 /*
   receive an update from the FDM
   This is a blocking function
  */
-void JSBSimObriy::recv_fdm(const struct sitl_input &input)
+void JSBSimObriy::recv_fdm(const sitl_input &input)
 {
-    FGNetFDM fdm;
-    float rc[16];
-    do {
-        const auto size = sock_rc_in.recv(&rc, sizeof(rc), 10);
-        if (size == (int)(sizeof(float) * 16)) {
-            rcin_chan_count = 12;
-            std::memcpy(rcin, rc, sizeof(float) * 12);
-        }
-        
-        while (sock_fgfdm.recv(&fdm, sizeof(fdm), 100) != sizeof(fdm)) {
+      // Receive sensor packet
+    auto ret = sock.recv(&sensor_buffer[0], sizeof(sensor_buffer) - 1, 100);
+    
+    uint32_t wait_ms = 0;
+    while (ret <= 0) {
+        // printf("No sensor message received - %s\n", strerror(errno));
+        ret = sock.recv(&sensor_buffer[0], sizeof(sensor_buffer) - 1, 100);
+        wait_ms += 100;
+
+        // if no sensor message is received after 1 second, resend servos
+        // this helps if messages are lost on the way, and both ap & airsim are waiting for each ther
+        if (wait_ms > 1000) {
+            wait_ms = 0;
+            printf("no sensor message received in last 1s, error - %s, resending servos\n", strerror(errno));
             send_servos(input);
         }
-        fdm.ByteSwap();
-    } while (fdm.cur_time == time_now_us);
+    }
+    //drain socket
+    while (true) {
+        auto next_ret = sock.recv(sensor_buffer, sizeof(sensor_buffer) - 1, 0);
+        if (next_ret > 0) {
+            ret = next_ret;
+        } else {
+            break;
+        }
+    }
 
-    drain_fdm_socket();
+    sensor_buffer[ret] = '\0';
+    parse_sensors(reinterpret_cast<const char*>(sensor_buffer));
+    
+    accel_body = state.imu.linear_acceleration;
+    
+    gyro = state.imu.angular_velocity;
+    
+    velocity_ef = state.velocity.world_linear_velocity;
+    
+    location.lat = state.gps.lat * 1.0e7;
+    location.lng = state.gps.lon * 1.0e7;
+    location.alt = state.gps.alt * 100.0f;
+    
+    position = origin.get_distance_NED_double(location);
 
-    accel_body = Vector3f(fdm.A_X_pilot, fdm.A_Y_pilot, fdm.A_Z_pilot) * FEET_TO_METERS;
+    dcm.from_euler(DEG_TO_RAD_DOUBLE * state.pose.roll, DEG_TO_RAD_DOUBLE * state.pose.pitch, DEG_TO_RAD_DOUBLE * state.pose.yaw);
 
-    double p, q, r;
-    SIM::convert_body_frame(degrees(fdm.phi), degrees(fdm.theta),
-                             degrees(fdm.phidot), degrees(fdm.thetadot), degrees(fdm.psidot),
-                             &p, &q, &r);
-    gyro = Vector3f(p, q, r);
-
-    velocity_ef = Vector3f(fdm.v_north, fdm.v_east, fdm.v_down) * FEET_TO_METERS;
-    location = {
-		int32_t(RAD_TO_DEG_DOUBLE * fdm.latitude * 1.0e7),
-        int32_t(RAD_TO_DEG_DOUBLE * fdm.longitude * 1.0e7),
-        int32_t(fdm.altitude * 100),
-		Location::AltFrame::ABSOLUTE
-	};
-    dcm.from_euler(fdm.phi, fdm.theta, fdm.psi);
-    airspeed = fdm.vcas * KNOTS_TO_METERS_PER_SECOND;
+    airspeed = state.velocity.calibrated_airspeed;
     airspeed_pitot = airspeed;
-
+    std::copy_n(state.engine.rpm, 32, rpm);
+    
+    // Update RC input, max 16 channels
+    rcin_chan_count = MaxRc;
+    std::copy_n(state.rc.rc_channels, MaxRc, rcin);
+    rcin_valid = state.rc.rc_valid;
     // update magnetic field
     update_mag_field_bf();
-    
-    rpm[0] = fdm.rpm[0];
-    rpm[1] = fdm.rpm[1];
-    
-    time_now_us = fdm.cur_time;
-}
+    if (last_timestamp) {
+        int deltat = state.timestamp - last_timestamp;
+        time_now_us += deltat;
+    }
 
-void JSBSimObriy::drain_control_socket()
-{
-    drain_socket(sock_control);
-}
-
-void JSBSimObriy::drain_fdm_socket()
-{
-    drain_socket(sock_fgfdm);
-}
-
-void JSBSimObriy::drain_socket(SocketAPM_native& sock)
-{
-    const uint16_t buflen = 1024;
-    char buf[buflen];
-    ssize_t received;
-    do {
-        received = sock.recv(buf, buflen, 0);
-    } while (received > 0);
+    last_timestamp = state.timestamp;
 }
 
 /*
@@ -237,21 +133,192 @@ void JSBSimObriy::drain_socket(SocketAPM_native& sock)
  */
 void JSBSimObriy::update(const struct sitl_input &input)
 {
-    while (!initialised) {
-        if (!open_control_socket() ||
-            !open_fdm_socket()) {
-            time_now_us = 1;
-            return;
-        }
-        initialised = true;
-    }
     send_servos(input);
     recv_fdm(input);
     adjust_frame_time(rate_hz);
     sync_frame_time();
-    drain_control_socket();
 }
 
+void JSBSimObriy::set_interface_ports(const char* address, const int port_in, const int port_out)
+{
+    //TODO why 0.0.0.0
+	if (!sock.bind("0.0.0.0", port_in)) {
+		printf("Unable to bind JSBSimObriy sensor_in socket at port %u - Error: %s\n",
+				 port_in, strerror(errno));
+		return;
+	}
+	printf("Bind SITL sensor input at %s:%u\n", "127.0.0.1", port_in);
+	sock.set_blocking(false);
+	sock.reuseaddress();
+
+	sim_ip = address;
+	sim_control_port = port_out;
+	sim_sensor_port = port_in;
+
+	printf("JSBSim control interface set to %s:%u\n", sim_ip, sim_control_port); }
+
+bool JSBSimObriy::parse_sensors(const char *json_str)
+{
+    picojson::value v;
+    std::string err = picojson::parse(v, json_str, json_str + strlen(json_str));
+
+    if (!err.empty()) {
+        return false;
+    }
+
+    if (!v.is<picojson::object>()) {
+        return false;
+    }
+
+    const auto& root = v.get<picojson::object>();
+    // ---------------------------------------------------------
+    // 1. Timestamp
+    // ---------------------------------------------------------
+    if (root.count("timestamp")) {
+        // 'state' is the class member variable now
+        state.timestamp = static_cast<uint64_t>(root.at("timestamp").get<double>());
+    }
+
+    // ---------------------------------------------------------
+    // 2. IMU
+    // ---------------------------------------------------------
+    if (root.count("imu")) {
+        const auto& imu = root.at("imu").get<picojson::object>();
+        if (imu.count("angular_velocity"))
+            state.imu.angular_velocity = parse_vector3(imu.at("angular_velocity"));
+        if (imu.count("linear_acceleration"))
+            state.imu.linear_acceleration = parse_vector3(imu.at("linear_acceleration"));
+    }
+
+    // ---------------------------------------------------------
+    // 3. Pose
+    // ---------------------------------------------------------
+    if (root.count("pose")) {
+        const auto& pose = root.at("pose").get<picojson::object>();
+        if (pose.count("pitch")) state.pose.pitch = static_cast<float>(pose.at("pitch").get<double>());
+        if (pose.count("roll"))  state.pose.roll  = static_cast<float>(pose.at("roll").get<double>());
+        if (pose.count("yaw"))   state.pose.yaw   = static_cast<float>(pose.at("yaw").get<double>());
+    }
+
+    // ---------------------------------------------------------
+    // 4. GPS
+    // ---------------------------------------------------------
+    if (root.count("gps")) {
+        const auto& gps = root.at("gps").get<picojson::object>();
+        if (gps.count("lat")) state.gps.lat = gps.at("lat").get<double>();
+        if (gps.count("lon")) state.gps.lon = gps.at("lon").get<double>();
+        if (gps.count("alt")) state.gps.alt = gps.at("alt").get<double>();
+    }
+
+    // ---------------------------------------------------------
+    // 5. Velocity
+    // ---------------------------------------------------------
+    if (root.count("velocity")) {
+        const auto& vel = root.at("velocity").get<picojson::object>();
+        if (vel.count("world_linear_velocity"))
+            state.velocity.world_linear_velocity = parse_vector3(vel.at("world_linear_velocity"));
+    }
+
+    // ---------------------------------------------------------
+    // 6. GPS Num Sats
+    // ---------------------------------------------------------
+    if (root.count("gps_numsats")) {
+        const auto& sats = root.at("gps_numsats").get<picojson::object>();
+        if (sats.count("gps1_sats")) state.gps_numsats.gps1 = static_cast<uint64_t>(sats.at("gps1_sats").get<double>());
+        if (sats.count("gps2_sats")) state.gps_numsats.gps2 = static_cast<uint64_t>(sats.at("gps2_sats").get<double>());
+    }
+
+    // ---------------------------------------------------------
+    // 7. RC
+    // ---------------------------------------------------------
+    if (root.count("rc")) {
+        const auto& rc = root.at("rc").get<picojson::object>();
+        
+        // Bool valid check
+        if (rc.count("valid")) {
+            const auto& validVal = rc.at("valid");
+            if (validVal.is<bool>()) 
+                state.rc.rc_valid = validVal.get<bool>();
+            else if (validVal.is<double>()) {
+                state.rc.rc_valid = (validVal.get<double>() > 0.0);
+            }
+        }
+
+       if (rc.count("channels") && rc.at("channels").is<picojson::array>()) {
+            const auto& arr = rc.at("channels").get<picojson::array>();
+            size_t i = 0;
+            for (const auto& val : arr) {
+                if(i < 16)
+                    state.rc.rc_channels[i++] = static_cast<float>(val.get<double>());
+                else
+                    break;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // 8. Battery
+    // ---------------------------------------------------------
+    if (root.count("battery")) {
+        const auto& bat = root.at("battery").get<picojson::object>();
+        if (bat.count("voltage"))    state.battery.voltage    = static_cast<float>(bat.at("voltage").get<double>());
+        if (bat.count("current"))    state.battery.current    = static_cast<float>(bat.at("current").get<double>());
+        if (bat.count("percentage")) state.battery.percentage = static_cast<float>(bat.at("percentage").get<double>());
+    }
+
+    // ---------------------------------------------------------
+    // 9. Engine
+    // ---------------------------------------------------------
+    if (root.count("engine")) {
+        const auto& engine = root.at("engine").get<picojson::object>();
+        if (engine.find("rpms") != engine.end()) {
+            const auto& arr = engine.at("rpms").get<picojson::array>();
+            size_t i = 0u;
+            for (const auto& val : arr) {
+                if(i < 32)
+                    state.engine.rpm[i++] = static_cast<float>(val.get<double>());
+            }
+        }
+    }
+    // ---------------------------------------------------------
+    // 10. Airspeed
+    // ---------------------------------------------------------
+    if(root.count("airspeed"))
+    {
+        const auto& airspeed_obj = root.at("airspeed").get<picojson::object>();
+        if (airspeed_obj.count("true_airspeed")) {
+            state.velocity.airspeed = static_cast<float>(airspeed_obj.at("true_airspeed").get<double>());
+        }
+
+        if (airspeed_obj.count("calibrated_airspeed")) {
+            state.velocity.calibrated_airspeed = static_cast<float>(airspeed_obj.at("calibrated_airspeed").get<double>());
+        }
+    }
+    return true;
+}
+
+void JSBSimObriy::send_servos(const sitl_input& input)
+{
+    servo_packet pkt;
+
+    pkt.surface_controls[0] = filtered_servo_angle(input, 0); // Aileron
+    pkt.surface_controls[1] = filtered_servo_angle(input, 1); // Elevator
+    pkt.surface_controls[2] = filtered_servo_range(input, 2); // Throttle
+    pkt.surface_controls[3] = filtered_servo_angle(input, 3); // Rudder
+
+    static constexpr int kObriyJSBSimServoCount = 16;
+    std::copy_n(input.servos, kObriyJSBSimServoCount, pkt.pwm);
+
+    auto send_ret = sock.sendto(&pkt, sizeof(pkt), sim_ip, sim_control_port);
+	if (send_ret != sizeof(pkt)) {
+		if (send_ret <= 0) {
+			printf("Unable to send servo output to %s:%u - Error: %s, Return value: %ld\n",
+                   sim_ip, sim_control_port, strerror(errno), (long)send_ret);
+		} else {
+			printf("Sent %ld bytes instead of %lu bytes\n", (long)send_ret, (unsigned long)sizeof(pkt));
+		}
+	}
+}
 } // namespace SITL
 
 #endif  // HAL_SIM_JSBSIM_ENABLED

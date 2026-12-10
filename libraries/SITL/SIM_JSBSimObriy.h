@@ -47,32 +47,68 @@ public:
         return new JSBSimObriy(frame_str);
     }
 
+    void set_interface_ports(const char* address, const int port_in, const int port_out) override;
+
 private:
-    // tcp input control socket to JSBSIm
-    SocketAPM_native sock_control;
+    void recv_fdm(const sitl_input& input);
+    bool parse_sensors(const char *json);
+    void send_servos(const  sitl_input &input);
 
-    // UDP packets from JSBSim in fgFDM format
-    SocketAPM_native sock_fgfdm;
-    SocketAPM_native sock_rc_in;
-    bool rc_in_started;
-    uint16_t rc_in_port;
+private:
+    static constexpr size_t MaxRc = 16;
+    struct {
+        uint64_t timestamp;
+        struct {
+            Vector3f angular_velocity;
+            Vector3f linear_acceleration;
+        } imu;
+        struct {
+            double lat, lon, alt;
+        } gps;
+        struct {
+            float roll, pitch, yaw;
+        } pose;
+        struct {
+            Vector3f world_linear_velocity;
+            float calibrated_airspeed;
+            float airspeed;
+        } velocity;
+        struct {
+            struct vector3f_array points;
+        } lidar;
+        struct {
+            float rc_channels[MaxRc];
+            bool rc_valid;
+        } rc;
+        struct {
+            struct float_array rng_distances;
+        } rng;
+        struct {
+            float voltage, current, percentage;
+        } battery;
+        struct {
+            uint64_t gps1, gps2;
+        } gps_numsats;
+        struct {
+            float rpm[32];
+        } engine;
+    } state;
 
-    bool initialised;
+  struct servo_packet {
+        float    surface_controls[4]; // aileron, elevator, throttle, rudder
+        uint16_t pwm[16];
+    };
 
-    uint16_t control_port;
-    uint16_t fdm_port;
-    
-    bool opened_control_socket;
-    bool opened_fdm_socket;
+    const char *sim_ip = "127.0.0.1";
+    uint16_t sim_sensor_port = 9003;
+    uint16_t sim_control_port = 9002;
 
-    bool open_control_socket(void);
-    bool open_fdm_socket(void);
-    void send_servos(const struct sitl_input &input);
-    void recv_fdm(const struct sitl_input &input);
+    SocketAPM_native sock;
 
-    void drain_control_socket();
-    void drain_fdm_socket();
-    void drain_socket(SocketAPM_native& sock);
+    uint64_t last_timestamp = 0;
+
+    uint8_t sensor_buffer[65000];
+    uint32_t sensor_buffer_len;
 };
 
 
