@@ -174,6 +174,13 @@ void JSBSimObriy::recv_fdm(const sitl_input &input)
     airspeed = state.velocity.calibrated_airspeed;
     airspeed_pitot = airspeed;
     std::copy_n(state.engine.rpm, MaxRpmChannels, rpm);
+
+    // The aircraft's battery as the simulator sends it. A dead pack (0 V) is passed as 0.01 V: at 0 V SITL would
+    // simulate a battery of its own instead.
+    if (state.battery.voltage >= 0.f) {
+        battery_voltage = MAX(state.battery.voltage, 0.01f);
+        battery_current = MAX(state.battery.current, 0.f);
+    }
     
     // Update RC input, max 16 channels
     const uint8_t input_frame_channel_count = state.rc.rc_channel_count;
@@ -309,8 +316,11 @@ bool JSBSimObriy::parse_sensors(const char *json_str)
     }
 
     // ---------------------------------------------------------
-    // 8. Battery
+    // 8. Battery (-1: not sent)
     // ---------------------------------------------------------
+    constexpr float not_sent = -1.f;
+    state.battery.voltage = not_sent;
+    state.battery.current = not_sent;
     if (const AP_JSON::value *bat = value_at<JsonObject>(v, "battery")) {
         set_number(*bat, "voltage",    state.battery.voltage);
         set_number(*bat, "current",    state.battery.current);
