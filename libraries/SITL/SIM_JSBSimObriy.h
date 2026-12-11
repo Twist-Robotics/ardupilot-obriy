@@ -80,6 +80,7 @@ private:
         } lidar;
         struct {
             float rc_channels[MaxRcChannels];
+            uint8_t rc_channel_count;
             bool rc_valid;
         } rc;
         struct {
@@ -94,7 +95,7 @@ private:
         struct {
             float rpm[MaxRpmChannels];
         } engine;
-    } state;
+    } state {};
 
   struct servo_packet {
         uint16_t pwm[16];

@@ -68,16 +68,19 @@ void set_number(const AP_JSON::value& obj, const char* key, uint64_t& out) {
 }
 
 // --- Helper function to parse arrays of numbers, Vector3f included ---
-// takes at most "len" elements and keeps the ones the array does not provide
+// takes at most "len" elements and keeps the ones the array does not provide,
+// returning how many it took
 template <typename T>
-void set_numbers(const AP_JSON::value& obj, const char* key, T& out, uint8_t len) {
+uint8_t set_numbers(const AP_JSON::value& obj, const char* key, T& out, uint8_t len) {
     const AP_JSON::value *arr = value_at<JsonArray>(obj, key);
     if (arr == nullptr) {
-        return;
+        return 0;
     }
-    for (uint8_t i = 0; i < len && arr->contains(i); i++) {
-        out[i] = static_cast<float>(number_or(arr->get(i), out[i]));
+    uint8_t count = 0;
+    for (; count < len && arr->contains(count); count++) {
+        out[count] = static_cast<float>(number_or(arr->get(count), out[count]));
     }
+    return count;
 }
 }
 
@@ -173,9 +176,12 @@ void JSBSimObriy::recv_fdm(const sitl_input &input)
     std::copy_n(state.engine.rpm, MaxRpmChannels, rpm);
     
     // Update RC input, max 16 channels
-    rcin_chan_count = MaxRcChannels;
-    std::copy_n(state.rc.rc_channels, MaxRcChannels, rcin);
-    rcin_valid = state.rc.rc_valid;
+    const uint8_t input_frame_channel_count = state.rc.rc_channel_count;
+    const bool input_channels_have_data = input_frame_channel_count > 0 && input_frame_channel_count <= MaxRcChannels;
+    const bool input_channels_marked_valid = state.rc.rc_valid;
+    rcin_valid = input_channels_marked_valid && input_channels_have_data;
+    rcin_chan_count = rcin_valid ? input_frame_channel_count : 0;
+    std::copy_n(state.rc.rc_channels, rcin_chan_count, rcin);
 
     // Update Rangefinder data, max sensors limit as defined
     uint8_t rng_sensor_count = MIN(state.rng.rng_distances.length, ARRAY_SIZE(rangefinder_m));
@@ -298,7 +304,8 @@ bool JSBSimObriy::parse_sensors(const char *json_str)
             state.rc.rc_valid = (valid.get<double>() > 0.0);
         }
 
-        set_numbers(*rc, "channels", state.rc.rc_channels, MaxRcChannels);
+        // re-count available channels on each frame, as RC may be disconnected abruptly
+        state.rc.rc_channel_count = set_numbers(*rc, "channels", state.rc.rc_channels, MaxRcChannels);
     }
 
     // ---------------------------------------------------------
