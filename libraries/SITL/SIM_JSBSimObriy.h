@@ -97,7 +97,6 @@ private:
     } state;
 
   struct servo_packet {
-        float    surface_controls[4]; // aileron, elevator, throttle, rudder
         uint16_t pwm[16];
     };
 

@@ -321,11 +321,6 @@ void JSBSimObriy::send_servos(const sitl_input& input)
 {
     servo_packet pkt;
 
-    pkt.surface_controls[0] = filtered_servo_angle(input, 0); // Aileron
-    pkt.surface_controls[1] = filtered_servo_angle(input, 1); // Elevator
-    pkt.surface_controls[2] = filtered_servo_range(input, 2); // Throttle
-    pkt.surface_controls[3] = filtered_servo_angle(input, 3); // Rudder
-
     static constexpr int kObriyJSBSimServoCount = 16;
     std::copy_n(input.servos, kObriyJSBSimServoCount, pkt.pwm);
 
