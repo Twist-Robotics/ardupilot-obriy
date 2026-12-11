@@ -86,7 +86,7 @@ void AP_RCProtocol_UDP::update()
         return;
     }
 
-    if (sitl->rc_fail == SITL::SIM::SITL_RCFail_NoPulses) {
+    if (sitl->rc_fail == SITL::SIM::SITL_RCFail_NoPulses || !sitl->state.rcin_valid) {
         return;
     }
     if (sitl->rc_fail == SITL::SIM::SITL_RCFail_Protocol_Fail_Bit_Set) {

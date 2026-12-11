@@ -385,7 +385,7 @@ void AirSim::recv_fdm(const sitl_input& input)
     scanner.points = state.lidar.points;
 
     // Update RC input, max 16 channels
-    rcin_chan_count = MIN(state.rc.rc_channels.length, 16);
+    rcin_chan_count = state.rc.rc_valid ? MIN(state.rc.rc_channels.length, 16) : 0;
     for (uint8_t i=0; i < rcin_chan_count; i++) {
         rcin[i] = state.rc.rc_channels.data[i];
     }
