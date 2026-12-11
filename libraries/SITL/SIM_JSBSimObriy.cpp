@@ -23,25 +23,61 @@
 
 #include <AP_HAL/AP_HAL.h>
 
-#include "picojson.h"
+#include <AP_JSON/AP_JSON.h>
 
 #include <stddef.h>
 #include <errno.h>
 #include <cstring>
+#include <algorithm>
 
 namespace{
-// --- Helper function to parse 3D arrays ---
-Vector3f parse_vector3(const picojson::value& v) {
-    Vector3f vec = {0, 0, 0};
-    if (v.is<picojson::array>()) {
-        const auto& arr = v.get<picojson::array>();
-        if (arr.size() >= 3) {
-            vec.x = static_cast<float>(arr[0].get<double>());
-            vec.y = static_cast<float>(arr[1].get<double>());
-            vec.z = static_cast<float>(arr[2].get<double>());
-        }
+using JsonObject = AP_JSON::value::object;
+using JsonArray = AP_JSON::value::array;
+
+// AP_JSON::value::get() reads the union without checking the type, so every access below goes
+// through one of these helpers: they leave the target untouched when a key is missing or holds
+// a value of another type, which keeps a malformed packet from corrupting the state or crashing.
+// The key and index forms of get() do handle a missing key and an index out of range, but they
+// still assume the type of the value they are called on, so the callers check it at every level
+
+// the value the key holds, or nullptr when the key is missing or holds a value of another type
+template <typename T>
+const AP_JSON::value *value_at(const AP_JSON::value& obj, const char* key) {
+    const AP_JSON::value& val = obj.get(key);
+    return val.is<T>() ? &val : nullptr;
+}
+
+// the number the value holds, or "fallback" when it holds something else
+double number_or(const AP_JSON::value& val, double fallback) {
+    return val.is<double>() ? val.get<double>() : fallback;
+}
+
+template <typename T>
+void set_number(const AP_JSON::value& obj, const char* key, T& out) {
+    out = static_cast<T>(number_or(obj.get(key), out));
+}
+
+// unsigned target: casting a negative, NaN or out of range double to it would be undefined
+void set_number(const AP_JSON::value& obj, const char* key, uint64_t& out) {
+    const double number = number_or(obj.get(key), -1.0);
+    // both comparisons are false for NaN, the second one also for infinity and for 2^64, which
+    // is what UINT64_MAX rounds to as a double
+    if (number >= 0 && number < static_cast<double>(UINT64_MAX)) {
+        out = static_cast<uint64_t>(number);
     }
-    return vec;
+}
+
+// --- Helper function to parse arrays of numbers, Vector3f included ---
+// takes at most "len" elements and keeps the ones the array does not provide
+template <typename T>
+void set_numbers(const AP_JSON::value& obj, const char* key, T& out, uint8_t len) {
+    const AP_JSON::value *arr = value_at<JsonArray>(obj, key);
+    if (arr == nullptr) {
+        return;
+    }
+    for (uint8_t i = 0; i < len && arr->contains(i); i++) {
+        out[i] = static_cast<float>(number_or(arr->get(i), out[i]));
+    }
 }
 }
 
@@ -182,140 +218,101 @@ void JSBSimObriy::set_interface_ports(const char* address, const int port_in, co
 
 bool JSBSimObriy::parse_sensors(const char *json_str)
 {
-    picojson::value v;
-    std::string err = picojson::parse(v, json_str, json_str + strlen(json_str));
+    AP_JSON::value v;
+    std::string err = AP_JSON::parse(v, std::string{json_str, strlen(json_str)});
 
     if (!err.empty()) {
         return false;
     }
 
-    if (!v.is<picojson::object>()) {
+    if (!v.is<JsonObject>()) {
         return false;
     }
 
-    const auto& root = v.get<picojson::object>();
     // ---------------------------------------------------------
     // 1. Timestamp
     // ---------------------------------------------------------
-    if (root.count("timestamp")) {
-        // 'state' is the class member variable now
-        state.timestamp = static_cast<uint64_t>(root.at("timestamp").get<double>());
-    }
+    // 'state' is the class member variable now
+    set_number(v, "timestamp", state.timestamp);
 
     // ---------------------------------------------------------
     // 2. IMU
     // ---------------------------------------------------------
-    if (root.count("imu")) {
-        const auto& imu = root.at("imu").get<picojson::object>();
-        if (imu.count("angular_velocity"))
-            state.imu.angular_velocity = parse_vector3(imu.at("angular_velocity"));
-        if (imu.count("linear_acceleration"))
-            state.imu.linear_acceleration = parse_vector3(imu.at("linear_acceleration"));
+    if (const AP_JSON::value *imu = value_at<JsonObject>(v, "imu")) {
+        set_numbers(*imu, "angular_velocity", state.imu.angular_velocity, 3);
+        set_numbers(*imu, "linear_acceleration", state.imu.linear_acceleration, 3);
     }
 
     // ---------------------------------------------------------
     // 3. Pose
     // ---------------------------------------------------------
-    if (root.count("pose")) {
-        const auto& pose = root.at("pose").get<picojson::object>();
-        if (pose.count("pitch")) state.pose.pitch = static_cast<float>(pose.at("pitch").get<double>());
-        if (pose.count("roll"))  state.pose.roll  = static_cast<float>(pose.at("roll").get<double>());
-        if (pose.count("yaw"))   state.pose.yaw   = static_cast<float>(pose.at("yaw").get<double>());
+    if (const AP_JSON::value *pose = value_at<JsonObject>(v, "pose")) {
+        set_number(*pose, "pitch", state.pose.pitch);
+        set_number(*pose, "roll",  state.pose.roll);
+        set_number(*pose, "yaw",   state.pose.yaw);
     }
 
     // ---------------------------------------------------------
     // 4. GPS
     // ---------------------------------------------------------
-    if (root.count("gps")) {
-        const auto& gps = root.at("gps").get<picojson::object>();
-        if (gps.count("lat")) state.gps.lat = gps.at("lat").get<double>();
-        if (gps.count("lon")) state.gps.lon = gps.at("lon").get<double>();
-        if (gps.count("alt")) state.gps.alt = gps.at("alt").get<double>();
+    if (const AP_JSON::value *gps = value_at<JsonObject>(v, "gps")) {
+        set_number(*gps, "lat", state.gps.lat);
+        set_number(*gps, "lon", state.gps.lon);
+        set_number(*gps, "alt", state.gps.alt);
     }
 
     // ---------------------------------------------------------
     // 5. Velocity
     // ---------------------------------------------------------
-    if (root.count("velocity")) {
-        const auto& vel = root.at("velocity").get<picojson::object>();
-        if (vel.count("world_linear_velocity"))
-            state.velocity.world_linear_velocity = parse_vector3(vel.at("world_linear_velocity"));
+    if (const AP_JSON::value *vel = value_at<JsonObject>(v, "velocity")) {
+        set_numbers(*vel, "world_linear_velocity", state.velocity.world_linear_velocity, 3);
     }
 
     // ---------------------------------------------------------
     // 6. GPS Num Sats
     // ---------------------------------------------------------
-    if (root.count("gps_numsats")) {
-        const auto& sats = root.at("gps_numsats").get<picojson::object>();
-        if (sats.count("gps1_sats")) state.gps_numsats.gps1 = static_cast<uint64_t>(sats.at("gps1_sats").get<double>());
-        if (sats.count("gps2_sats")) state.gps_numsats.gps2 = static_cast<uint64_t>(sats.at("gps2_sats").get<double>());
+    if (const AP_JSON::value *sats = value_at<JsonObject>(v, "gps_numsats")) {
+        set_number(*sats, "gps1_sats", state.gps_numsats.gps1);
+        set_number(*sats, "gps2_sats", state.gps_numsats.gps2);
     }
 
     // ---------------------------------------------------------
     // 7. RC
     // ---------------------------------------------------------
-    if (root.count("rc")) {
-        const auto& rc = root.at("rc").get<picojson::object>();
-        
+    if (const AP_JSON::value *rc = value_at<JsonObject>(v, "rc")) {
+
         // Bool valid check
-        if (rc.count("valid")) {
-            const auto& validVal = rc.at("valid");
-            if (validVal.is<bool>()) 
-                state.rc.rc_valid = validVal.get<bool>();
-            else if (validVal.is<double>()) {
-                state.rc.rc_valid = (validVal.get<double>() > 0.0);
-            }
+        const AP_JSON::value& valid = rc->get("valid");
+        if (valid.is<bool>()) {
+            state.rc.rc_valid = valid.get<bool>();
+        } else if (valid.is<double>()) {
+            state.rc.rc_valid = (valid.get<double>() > 0.0);
         }
 
-       if (rc.count("channels") && rc.at("channels").is<picojson::array>()) {
-            const auto& arr = rc.at("channels").get<picojson::array>();
-            size_t i = 0;
-            for (const auto& val : arr) {
-                if(i < 16)
-                    state.rc.rc_channels[i++] = static_cast<float>(val.get<double>());
-                else
-                    break;
-            }
-        }
+        set_numbers(*rc, "channels", state.rc.rc_channels, MaxRcChannels);
     }
 
     // ---------------------------------------------------------
     // 8. Battery
     // ---------------------------------------------------------
-    if (root.count("battery")) {
-        const auto& bat = root.at("battery").get<picojson::object>();
-        if (bat.count("voltage"))    state.battery.voltage    = static_cast<float>(bat.at("voltage").get<double>());
-        if (bat.count("current"))    state.battery.current    = static_cast<float>(bat.at("current").get<double>());
-        if (bat.count("percentage")) state.battery.percentage = static_cast<float>(bat.at("percentage").get<double>());
+    if (const AP_JSON::value *bat = value_at<JsonObject>(v, "battery")) {
+        set_number(*bat, "voltage",    state.battery.voltage);
+        set_number(*bat, "current",    state.battery.current);
+        set_number(*bat, "percentage", state.battery.percentage);
     }
 
     // ---------------------------------------------------------
     // 9. Engine
     // ---------------------------------------------------------
-    if (root.count("engine")) {
-        const auto& engine = root.at("engine").get<picojson::object>();
-        if (engine.find("rpms") != engine.end()) {
-            const auto& arr = engine.at("rpms").get<picojson::array>();
-            size_t i = 0u;
-            for (const auto& val : arr) {
-                if(i < 32)
-                    state.engine.rpm[i++] = static_cast<float>(val.get<double>());
-            }
-        }
+    if (const AP_JSON::value *engine = value_at<JsonObject>(v, "engine")) {
+        set_numbers(*engine, "rpms", state.engine.rpm, MaxRpmChannels);
     }
     // ---------------------------------------------------------
     // 10. Airspeed
     // ---------------------------------------------------------
-    if(root.count("airspeed"))
-    {
-        const auto& airspeed_obj = root.at("airspeed").get<picojson::object>();
-        if (airspeed_obj.count("true_airspeed")) {
-            state.velocity.airspeed = static_cast<float>(airspeed_obj.at("true_airspeed").get<double>());
-        }
-
-        if (airspeed_obj.count("calibrated_airspeed")) {
-            state.velocity.calibrated_airspeed = static_cast<float>(airspeed_obj.at("calibrated_airspeed").get<double>());
-        }
+    if (const AP_JSON::value *airspeed_obj = value_at<JsonObject>(v, "airspeed")) {
+        set_number(*airspeed_obj, "true_airspeed", state.velocity.airspeed);
+        set_number(*airspeed_obj, "calibrated_airspeed", state.velocity.calibrated_airspeed);
     }
     return true;
 }
