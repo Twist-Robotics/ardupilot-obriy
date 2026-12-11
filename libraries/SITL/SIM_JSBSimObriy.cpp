@@ -93,7 +93,8 @@ JSBSimObriy::JSBSimObriy(const char *frame_str) :
     Aircraft(frame_str),
     sock(true)
 {
-
+    state.rng.rng_distances.data = nullptr;
+    state.rng.rng_distances.length = 0;
 }
 
 /*
@@ -175,6 +176,14 @@ void JSBSimObriy::recv_fdm(const sitl_input &input)
     rcin_chan_count = MaxRcChannels;
     std::copy_n(state.rc.rc_channels, MaxRcChannels, rcin);
     rcin_valid = state.rc.rc_valid;
+
+    // Update Rangefinder data, max sensors limit as defined
+    uint8_t rng_sensor_count = MIN(state.rng.rng_distances.length, ARRAY_SIZE(rangefinder_m));
+    for (uint8_t i=0; i<rng_sensor_count; i++)
+    {
+        rangefinder_m[i] = state.rng.rng_distances.data[i];
+    }
+
     // update magnetic field
     update_mag_field_bf();
     if (last_timestamp) {
@@ -313,6 +322,28 @@ bool JSBSimObriy::parse_sensors(const char *json_str)
     if (const AP_JSON::value *airspeed_obj = value_at<JsonObject>(v, "airspeed")) {
         set_number(*airspeed_obj, "true_airspeed", state.velocity.airspeed);
         set_number(*airspeed_obj, "calibrated_airspeed", state.velocity.calibrated_airspeed);
+    }
+
+    // ---------------------------------------------------------
+    // 11. Rangefinders
+    // ---------------------------------------------------------
+    // Update Rangefinder data, max sensors limit as defined
+    if (const AP_JSON::value *rng_obj = value_at<JsonObject>(v, "rng")) {
+        if (const AP_JSON::value *rng = value_at<JsonArray>(*rng_obj, "distances")) {
+            const uint8_t count = static_cast<uint8_t>(MIN(rng->get<JsonArray>().size(),
+                                                           ARRAY_SIZE(rangefinder_m)));
+            auto& distances = state.rng.rng_distances;
+            if (count > distances.length) {
+                float *data = (float *)realloc(distances.data, sizeof(float) * count);
+                if (data != nullptr) {
+                    distances.data = data;
+                    distances.length = count;
+                }
+            } else {
+                distances.length = count;
+            }
+            set_numbers(*rng_obj, "distances", distances.data, distances.length);
+        }
     }
     return true;
 }
