@@ -294,18 +294,18 @@ void AirSim::update_optional_sensors()
     // GPS num sats
     if (this->sitl != nullptr) {
         if (state.gps_numsats.gps1 != std::numeric_limits<uint64_t>::max()) {
-            this->sitl->gps_numsats[0].set(static_cast<int8_t>(state.gps_numsats.gps1));
+            this->sitl->gps[0].numsats.set(static_cast<int8_t>(state.gps_numsats.gps1));
 			if (state.gps_numsats.gps1 <= 7)
-				this->sitl->gps_jam[0].set(1);
+				this->sitl->gps[0].jam.set(1);
 			else
-				this->sitl->gps_jam[0].set(0);
+				this->sitl->gps[0].jam.set(0);
         }
         if (state.gps_numsats.gps2 != std::numeric_limits<uint64_t>::max()) {
-            this->sitl->gps_numsats[1].set(static_cast<int8_t>(state.gps_numsats.gps2));
+            this->sitl->gps[1].numsats.set(static_cast<int8_t>(state.gps_numsats.gps2));
 			if (state.gps_numsats.gps2 <= 7)
-				this->sitl->gps_jam[1].set(1);
+				this->sitl->gps[1].jam.set(1);
 			else
-				this->sitl->gps_jam[1].set(0);
+				this->sitl->gps[1].jam.set(0);
         }
     }
 }

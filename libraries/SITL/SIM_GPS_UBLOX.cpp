@@ -238,7 +238,7 @@ void GPS_UBlox::publish(const GPS_Data *d)
     sol.fix_type = d->have_lock?3:0;
     sol.fix_status = 221;
     // Obriy change
-    sol.satellites = _sitl->gps_numsats[instance];
+    sol.satellites = _sitl->gps[instance].numsats;
     sol.time = gps_tow.ms;
     sol.week = gps_tow.week;
 
@@ -248,8 +248,8 @@ void GPS_UBlox::publish(const GPS_Data *d)
     dop.tDOP = 65535;
     dop.vDOP = 200;
     // Obriy change
-	if (_sitl->gps_numsats[instance] > 0)
-		dop.hDOP = (uint16_t)(150 * pow(_sitl->gps_numsats[instance] / 10.0, -0.8));
+	if (_sitl->gps[instance].numsats > 0)
+		dop.hDOP = (uint16_t)(150 * pow(_sitl->gps[instance].numsats / 10.0, -0.8));
 	else
 		dop.hDOP = 10000;
     dop.nDOP = 65535;
@@ -269,7 +269,7 @@ void GPS_UBlox::publish(const GPS_Data *d)
     pvt.flags = 0b10000011; // carrsoln=fixed, psm = na, diffsoln and fixok
     pvt.flags2 =0;
     // Obriy change
-    pvt.num_sv = _sitl->gps_numsats[instance];
+    pvt.num_sv = _sitl->gps[instance].numsats;
     pvt.lon = d->longitude * 1.0e7;
     pvt.lat  = d->latitude * 1.0e7;
     pvt.height = d->altitude * 1000.0f;

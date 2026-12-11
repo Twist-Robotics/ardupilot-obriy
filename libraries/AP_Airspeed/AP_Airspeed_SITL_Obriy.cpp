@@ -6,12 +6,8 @@
 
 bool AP_Airspeed_SITL_Obriy::init(void)
 {
-    /*
-      this sensor uses zero offset and skips cal
-     */
+    // this sensor uses zero offset
     set_use_zero_offset();
-    set_skip_cal();
-    set_offset(0);
 
     return true;
 }
