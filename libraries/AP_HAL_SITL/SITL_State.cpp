@@ -96,12 +96,6 @@ void SITL_State::_fdm_input_step(void)
         return;
     }
 
-    // simulate RC input at 50Hz
-    if (AP_HAL::millis() - last_pwm_input >= 20 && _sitl != nullptr && _sitl->rc_fail != SITL::SIM::SITL_RCFail_NoPulses && _sitl->state.rcin_valid == true) {
-        last_pwm_input = AP_HAL::millis();
-        new_rc_input = true;
-    }
-
     _scheduler->sitl_begin_atomic();
 
     if (_update_count == 0 && _sitl != nullptr) {
@@ -169,72 +163,6 @@ void SITL_State::wait_clock(uint64_t wait_time_usec)
             usleep(1000);
         }
     }
-}
-
-/*
-  check for a SITL RC input packet
- */
-void SITL_State::_check_rc_input(void)
-{
-    uint32_t count = 0;
-    while (_read_rc_sitl_input()) {
-        count++;
-    }
-
-    if (count > 100) {
-        ::fprintf(stderr, "Read %u rc inputs\n", count);
-    }
-}
-
-bool SITL_State::_read_rc_sitl_input()
-{
-    struct pwm_packet {
-        uint16_t pwm[16];
-    } pwm_pkt;
-
-    if (!_setup_fdm()) {
-        return false;
-    }
-    const ssize_t size = _sitl_rc_in.recv(&pwm_pkt, sizeof(pwm_pkt), 0);
-
-    // if we are simulating no pulses RC failure, do not update pwm_input
-    if (_sitl->rc_fail == SITL::SIM::SITL_RCFail_NoPulses || _sitl->state.rcin_valid == false) {
-        return size != -1; // we must continue to drain _sitl_rc
-    }
-
-    if (_sitl->rc_fail == SITL::SIM::SITL_RCFail_Throttle950) {
-        // discard anything we just read from the "receiver" and set
-        // values to bind values:
-        for (uint8_t i=0; i<ARRAY_SIZE(pwm_input); i++) {
-            pwm_input[0] = 1500;  // centre all inputs
-        }
-        pwm_input[2] = 950;  // reset throttle (assumed to be on channel 3...)
-        return size != -1;  // we must continue to drain _sitl_rc
-    }
-
-    switch (size) {
-    case -1:
-        return false;
-    case 8*2:
-    case 16*2: {
-        // a packet giving the receiver PWM inputs
-        for (uint8_t i=0; i<size/2; i++) {
-            // setup the pwm input for the RC channel inputs
-            if (i < _sitl->state.rcin_chan_count) {
-                // we're using rc from simulator
-                continue;
-            }
-            uint16_t pwm = pwm_pkt.pwm[i];
-            if (pwm != 0) {
-                pwm_input[i] = pwm;
-            }
-        }
-        return true;
-    }
-    default:
-        fprintf(stderr, "Malformed SITL RC input (%ld)", (long)size);
-    }
-    return false;
 }
 
 /*
@@ -306,12 +234,6 @@ void SITL_State::_fdm_input_local(void)
         multicast_state_send();
     }
 #endif
-
-    if (_sitl->rc_fail == SITL::SIM::SITL_RCFail_None && _sitl->state.rcin_valid == true) {
-        for (uint8_t i=0; i< _sitl->state.rcin_chan_count; i++) {
-            pwm_input[i] = 1000 + _sitl->state.rcin[i]*1000;
-        }
-    }
 
 #if AP_SIM_JSON_MASTER_ENABLED
     // output JSON state to ride along flight controllers

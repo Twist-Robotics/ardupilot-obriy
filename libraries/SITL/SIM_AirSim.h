@@ -91,6 +91,11 @@ private:
 
 	bool parse_sensors(const char *json);
 
+    // reset optional sensors in state field
+    void reset_optional_sensors();
+    // update optional sensors if were received
+    void update_optional_sensors();
+
 	// buffer for parsing pose data in JSON format
     uint8_t sensor_buffer[65000];
     uint32_t sensor_buffer_len;
@@ -130,6 +135,12 @@ private:
         struct {
             struct float_array rng_distances;
         } rng;
+        struct {
+            float voltage, current, percentage;
+        } battery;
+        struct {
+            uint64_t gps1, gps2;
+        } gps_numsats;
     } state;
 
     // table to aid parsing of JSON sensor data
@@ -138,13 +149,15 @@ private:
         const char *key;
         void *ptr;
         enum data_type type;
-    } keytable[13] = {
+    } keytable[19] = {
         { "", "timestamp", &state.timestamp, DATA_UINT64 },
         { "imu", "angular_velocity",    &state.imu.angular_velocity, DATA_VECTOR3F },
         { "imu", "linear_acceleration", &state.imu.linear_acceleration, DATA_VECTOR3F },
         { "gps", "lat", &state.gps.lat, DATA_DOUBLE },
         { "gps", "lon", &state.gps.lon, DATA_DOUBLE },
         { "gps", "alt", &state.gps.alt, DATA_DOUBLE },
+        { "gps_numsats", "gps1_sats", &state.gps_numsats.gps1, DATA_UINT64 },
+        { "gps_numsats", "gps2_sats", &state.gps_numsats.gps2, DATA_UINT64 },
         { "pose", "roll",  &state.pose.roll, DATA_FLOAT },
         { "pose", "pitch", &state.pose.pitch, DATA_FLOAT },
         { "pose", "yaw",   &state.pose.yaw, DATA_FLOAT },
@@ -153,6 +166,9 @@ private:
         { "rc", "valid", &state.rc.rc_valid, DATA_UINT8 },
         { "rc", "channels", &state.rc.rc_channels, DATA_FLOAT_ARRAY },
         { "rng", "distances", &state.rng.rng_distances, DATA_FLOAT_ARRAY },
+        { "battery", "voltage",  &state.battery.voltage, DATA_FLOAT },
+        { "battery", "current", &state.battery.current, DATA_FLOAT },
+        { "battery", "percentage",   &state.battery.percentage, DATA_FLOAT },
     };
 };
 

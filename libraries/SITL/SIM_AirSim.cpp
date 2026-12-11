@@ -348,7 +348,9 @@ void AirSim::recv_fdm(const sitl_input& input)
         return;
     }
 
+    reset_optional_sensors();
     parse_sensors((const char *)(p1+1));
+    update_optional_sensors();
 
     memmove(sensor_buffer, p2, sensor_buffer_len - (p2 - sensor_buffer));
     sensor_buffer_len = sensor_buffer_len - (p2 - sensor_buffer);
